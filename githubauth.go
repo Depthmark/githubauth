@@ -1,0 +1,218 @@
+// Package githubauth authenticates a service as a GitHub App. It signs the
+// App JWT through a Signer, so the private key may stay in a vault, and
+// exchanges it for installation tokens narrowed to the permissions and
+// repositories the caller asks for. A token GitHub grants with more than
+// that is revoked and never returned.
+//
+// The package imports the standard library only.
+package githubauth
+
+import (
+	"errors"
+	"fmt"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// DefaultBaseURL is the REST API of github.com. GitHub Enterprise Server
+	// serves it at https://HOST/api/v3.
+	DefaultBaseURL = "https://api.github.com"
+
+	// defaultHTTPTimeout bounds one call to GitHub when the caller brings no
+	// client of its own: http.DefaultClient never times out.
+	defaultHTTPTimeout = 15 * time.Second
+)
+
+// clientIDPattern allows the characters of the client IDs GitHub issues
+// ("Iv1.0123456789abcdef", "Iv23liAbCdEf0123"), capped in length, without
+// assuming a prefix GitHub may change.
+var clientIDPattern = regexp.MustCompile(`^[0-9A-Za-z.]{1,64}$`)
+
+// Issuer names the App in the iss claim of its JWT. GitHub accepts the App
+// ID or the client ID; build one with AppID or ClientID.
+type Issuer struct {
+	iss   string
+	valid bool
+}
+
+// AppID names the App by its numeric ID.
+func AppID(id int64) Issuer {
+	return Issuer{iss: strconv.FormatInt(id, 10), valid: id > 0}
+}
+
+// ClientID names the App by its client ID, which GitHub recommends over
+// the App ID.
+func ClientID(id string) Issuer {
+	return Issuer{iss: id, valid: clientIDPattern.MatchString(id)}
+}
+
+// App authenticates as one GitHub App. Build it once and share it: it
+// caches the App JWT and each installation token, and collapses concurrent
+// requests for either into one. It is safe for concurrent use.
+type App struct {
+	iss         string
+	signer      Signer
+	baseURL     string
+	httpClient  *http.Client
+	jwtLifetime time.Duration
+	now         func() time.Time
+
+	jwtMu     sync.Mutex
+	jwt       cachedJWT // guarded by jwtMu
+	jwtFlight flight[string]
+
+	tokenMu     sync.Mutex
+	tokens      map[string]cachedToken // guarded by tokenMu
+	tokenFlight flight[Token]
+}
+
+// Option changes a setting of New.
+type Option func(*settings)
+
+type settings struct {
+	baseURL     string
+	httpClient  *http.Client
+	jwtLifetime time.Duration
+}
+
+// WithBaseURL sets the REST API base URL, for GitHub Enterprise Server. It
+// must be https; plain http is accepted for a loopback host only, so a
+// credential never crosses a network in clear text.
+func WithBaseURL(baseURL string) Option {
+	return func(s *settings) { s.baseURL = baseURL }
+}
+
+// WithHTTPClient sets the client every call to GitHub goes through. Give it
+// a Timeout: the App bounds each token exchange, but not each lookup.
+func WithHTTPClient(c *http.Client) Option {
+	return func(s *settings) { s.httpClient = c }
+}
+
+// WithJWTLifetime sets how long each App JWT is valid, 9 minutes by
+// default. GitHub refuses more than 10. The App replaces a cached JWT one
+// minute before it expires, so a lifetime under a minute signs on each call.
+func WithJWTLifetime(d time.Duration) Option {
+	return func(s *settings) { s.jwtLifetime = d }
+}
+
+// New returns the App that issuer names, signing its JWT with signer. It
+// refuses an invalid issuer, a nil signer and any invalid option with
+// ErrInvalidConfig.
+func New(issuer Issuer, signer Signer, opts ...Option) (*App, error) {
+	s := settings{baseURL: DefaultBaseURL, jwtLifetime: defaultJWTLifetime}
+	for _, opt := range opts {
+		opt(&s)
+	}
+
+	if !issuer.valid {
+		return nil, fmt.Errorf("%w: the issuer must be a positive App ID or a client ID matching %s (got %q)",
+			ErrInvalidConfig, clientIDPattern, issuer.iss)
+	}
+	if signer == nil {
+		return nil, fmt.Errorf("%w: the signer is nil", ErrInvalidConfig)
+	}
+	if s.jwtLifetime <= 0 || s.jwtLifetime > maxJWTLifetime {
+		return nil, fmt.Errorf("%w: the JWT lifetime must be above 0 and at most %s (got %s)",
+			ErrInvalidConfig, maxJWTLifetime, s.jwtLifetime)
+	}
+	baseURL, err := checkBaseURL(s.baseURL)
+	if err != nil {
+		return nil, err
+	}
+	httpClient := s.httpClient
+	if httpClient == nil {
+		httpClient = &http.Client{
+			Timeout: defaultHTTPTimeout,
+			// A redirect would carry the App JWT or a token to a host the
+			// caller never configured: answer with the 3xx instead.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		}
+	}
+
+	return &App{
+		iss:         issuer.iss,
+		signer:      signer,
+		baseURL:     baseURL,
+		httpClient:  httpClient,
+		jwtLifetime: s.jwtLifetime,
+		now:         time.Now,
+		tokens:      make(map[string]cachedToken),
+	}, nil
+}
+
+// checkBaseURL returns raw without its trailing slash, or ErrInvalidConfig.
+func checkBaseURL(raw string) (string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", fmt.Errorf("%w: parsing the base URL: %w", ErrInvalidConfig, err)
+	}
+	if u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
+		return "", fmt.Errorf("%w: the base URL must be scheme://host[/path] with no user, query or fragment (got %q)",
+			ErrInvalidConfig, raw)
+	}
+	if u.Scheme != "https" && (u.Scheme != "http" || !isLoopback(u.Hostname())) {
+		return "", fmt.Errorf("%w: the base URL must be https, or http on a loopback host (got %q)", ErrInvalidConfig, raw)
+	}
+	return strings.TrimRight(raw, "/"), nil
+}
+
+func isLoopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+var (
+	// ErrInvalidConfig marks a value New refuses.
+	ErrInvalidConfig = errors.New("invalid configuration")
+
+	// ErrInvalidKey marks a private key NewPEMSigner refuses.
+	ErrInvalidKey = errors.New("invalid GitHub App private key")
+
+	// ErrInvalidRequest marks an argument refused before anything is sent
+	// to GitHub.
+	ErrInvalidRequest = errors.New("invalid request")
+
+	// ErrSign marks a failure to sign the App JWT. Nothing was sent to
+	// GitHub.
+	ErrSign = errors.New("signing the App JWT")
+
+	// ErrWiderGrant marks a token GitHub granted with a permission, a level
+	// or a repository that was not requested, apart from metadata: read.
+	// The token was revoked, and is not returned.
+	ErrWiderGrant = errors.New("the token grants more than was requested")
+
+	// ErrUnexpectedResponse marks an answer with the expected status that
+	// cannot be used, such as one missing the token's expiry.
+	ErrUnexpectedResponse = errors.New("unexpected response from the GitHub API")
+)
+
+// APIError is an answer from GitHub with a status other than the one the
+// call expects, such as 401, 403, 404 or 422.
+type APIError struct {
+	// Op says what the App was doing.
+	Op string
+	// StatusCode is the HTTP status GitHub returned.
+	StatusCode int
+	// Message is the "message" field of GitHub's JSON answer, truncated,
+	// with the credential the request carried removed. It is empty when
+	// the answer was not JSON, such as a proxy's error page.
+	Message string
+}
+
+func (e *APIError) Error() string {
+	msg := fmt.Sprintf("%s: GitHub returned %d", e.Op, e.StatusCode)
+	if e.Message != "" {
+		msg += ": " + strconv.Quote(e.Message)
+	}
+	return msg
+}

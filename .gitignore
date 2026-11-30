@@ -34,3 +34,6 @@ go.work.sum
 .aidlc-rule-details
 .claude
 aidlc-docs
+
+# Private keys. The tests make theirs at run time.
+*.pem

@@ -1,0 +1,67 @@
+---
+name: CI (Go)
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'testdata/**'
+      - 'README.md'
+      - 'Makefile'
+      - '.github/workflows/ci-go.yml'
+  push:
+    branches: [main]
+    paths:
+      - '**.go'
+      - 'go.mod'
+      - 'go.sum'
+      - 'testdata/**'
+      - 'README.md'
+      - 'Makefile'
+      - '.github/workflows/ci-go.yml'
+
+concurrency:
+  group: ci-go-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  go:
+    name: Go
+    uses: Depthmark/reusable-workflows/.github/workflows/ci-go.yml@55c7a3dbce97a8ba6ea8ed45fc26463b1b8a1f77 # v1.2.0
+    permissions:
+      contents: read
+
+  # The reusable workflow has no govulncheck step yet, so it runs here on
+  # every pull request.
+  module:
+    name: Module checks
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@351661ca32ac09a36dc5ee2d536e3128f2a3c8ed # v2.22.0
+        with:
+          egress-policy: audit
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v6.0.2
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - name: govulncheck
+        run: make vuln-check
+
+      - name: go.mod is tidy
+        run: make tidy-check
