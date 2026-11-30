@@ -1,0 +1,36 @@
+# Binaries for programs and plugins
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+
+# Test binary, built with `go test -c`
+*.test
+
+# Code coverage profiles and other test artifacts
+*.out
+coverage.*
+*.coverprofile
+profile.cov
+
+# Go workspace file. A local go.work may point at a sibling checkout; main
+# depends on released versions only (dependencies/2).
+go.work
+go.work.sum
+
+# env file
+.env
+
+# Editor/IDE
+.idea/
+.vscode/
+
+# Agents, AIDLC
+.opencode
+.agents
+.opencode-sync-manifest
+.agents-tasks
+.aidlc-rule-details
+.claude
+aidlc-docs
