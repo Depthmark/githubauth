@@ -1,0 +1,35 @@
+# Labeler configuration for automatic PR labelling
+# Documentation: https://github.com/actions/labeler
+
+# ─── Source code ────────────────────────────────────────────────────────────
+# The core module sits at the root; each vault signer is a module of its own
+# in a subdirectory (ADR 0001), so match Go files and modules at any depth.
+go:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/*.go"
+          - "**/go.mod"
+          - "**/go.sum"
+
+# ─── CI/CD ───────────────────────────────────────────────────────────────────
+ci:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/workflows/**"
+          - ".github/dependabot.yml"
+          - "release-please-config.json"
+          - ".release-please-manifest.json"
+
+# ─── Documentation ───────────────────────────────────────────────────────────
+documentation:
+  - changed-files:
+      - any-glob-to-any-file:
+          - "**/README.md"
+          - "**/CHANGELOG.md"
+
+# ─── GitHub templates & settings ─────────────────────────────────────────────
+github:
+  - changed-files:
+      - any-glob-to-any-file:
+          - ".github/**"
+          - ".gitignore"
