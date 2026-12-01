@@ -4,6 +4,7 @@
   "packages": {
     ".": {
       "release-type": "go",
+      "release-as": "0.1.0",
       "package-name": "githubauth",
       "component": "githubauth",
       "include-component-in-tag": false,
