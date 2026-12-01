@@ -21,7 +21,7 @@ jobs:
       pull-requests: write  # Open and update the release pull request
       id-token: write       # Exchange this workflow's identity for an App token
     steps:
-      - uses: Depthmark/github-sts-action@9014c80f47cad81e0a1295b112714d5c1b219d54 # v0.3.0
+      - uses: Depthmark/github-sts-action@v0.3.0
         id: sts
         with:
           sts-url: https://github-sts.adelisle.com
@@ -32,7 +32,7 @@ jobs:
 
       - name: Run Release Please
         id: release
-        uses: googleapis/release-please-action@45996ed1f6d02564a971a2fa1b5860e934307cf7 # v5.0.0
+        uses: googleapis/release-please-action@v5.0.0
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
