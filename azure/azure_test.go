@@ -29,7 +29,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azkeys"
 
-	"github.com/depthmark/githubauth"
+	"github.com/depthmark/go-ghkit"
 )
 
 const (
@@ -228,7 +228,7 @@ func TestNewKey_NamesWhatFailedToBuild(t *testing.T) {
 }
 
 // TestNewKey_BoundsEachSignCall checks the retry policy the vault client gets:
-// three tries of 3 seconds at most fit inside githubauth's 10-second bound on
+// three tries of 3 seconds at most fit inside go-ghkit's 10-second bound on
 // one signature.
 func TestNewKey_BoundsEachSignCall(t *testing.T) {
 	var got policy.RetryOptions
@@ -336,7 +336,7 @@ func TestKey_SignRS256_Rejected(t *testing.T) {
 		wantIs  error
 		wantErr string
 	}{
-		{name: "digest of the wrong size", digest: digest[:20], client: &fakeSignClient{}, wantIs: githubauth.ErrDigestSize},
+		{name: "digest of the wrong size", digest: digest[:20], client: &fakeSignClient{}, wantIs: ghkit.ErrDigestSize},
 		{name: "no signature returned", digest: digest[:], client: &fakeSignClient{empty: true}, wantErr: "returned no signature"},
 	}
 	for _, tt := range tests {
@@ -492,7 +492,7 @@ func TestKey_SignRS256_AgainstAFakeVault(t *testing.T) {
 	}
 }
 
-// TestApp_SignsItsJWTInTheVault builds a githubauth.App on a Key and checks,
+// TestApp_SignsItsJWTInTheVault builds a ghkit.App on a Key and checks,
 // against a fake GitHub, that the App JWT it sends is signed by the vault's
 // key: the private key never had to be in this process.
 func TestApp_SignsItsJWTInTheVault(t *testing.T) {
@@ -509,9 +509,9 @@ func TestApp_SignsItsJWTInTheVault(t *testing.T) {
 	}))
 	t.Cleanup(github.Close)
 
-	app, err := githubauth.New(githubauth.AppID(12345), k, githubauth.WithBaseURL(github.URL))
+	app, err := ghkit.New(ghkit.AppID(12345), k, ghkit.WithBaseURL(github.URL))
 	if err != nil {
-		t.Fatalf("githubauth.New: %v", err)
+		t.Fatalf("ghkit.New: %v", err)
 	}
 	inst, err := app.OrgInstallation(context.Background(), "depthmark")
 	if err != nil {

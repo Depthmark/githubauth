@@ -1,5 +1,5 @@
 // Package azure signs a GitHub App's JWT with a key held in Azure Key Vault
-// or Managed HSM, for github.com/depthmark/githubauth. The private key never
+// or Managed HSM, for github.com/depthmark/go-ghkit. The private key never
 // leaves the vault: the service sends a SHA-256 digest and receives a
 // signature, and its identity needs the sign permission on that one key and
 // nothing else.
@@ -11,7 +11,7 @@
 // the caller passes as Config.TokenFile, for that identity, provided the
 // identity's federated credential trusts the pod's service account.
 //
-// This module is the only one in githubauth that imports the Azure SDK.
+// This module is the only one in go-ghkit that imports the Azure SDK.
 package azure
 
 import (
@@ -31,7 +31,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azkeys"
 
-	"github.com/depthmark/githubauth"
+	"github.com/depthmark/go-ghkit"
 )
 
 // FederatedTokenFileEnv is the variable the Azure workload identity webhook
@@ -47,7 +47,7 @@ const (
 	signTryTimeout = 3 * time.Second
 
 	// signMaxRetries and the delays below keep the worst case of one call
-	// (three tries) inside githubauth's 10-second sign timeout, so throttling
+	// (three tries) inside go-ghkit's 10-second sign timeout, so throttling
 	// or a 5xx is retried a little rather than not at all.
 	signMaxRetries    = 2
 	signRetryDelay    = 200 * time.Millisecond
@@ -204,14 +204,14 @@ func workloadIdentity(base azidentity.WorkloadIdentityCredentialOptions) credent
 }
 
 // Key signs with one key in a vault, as one identity. It is a
-// githubauth.Signer, and safe for concurrent use.
+// ghkit.Signer, and safe for concurrent use.
 type Key struct {
 	id       KeyID
 	identity Identity
 	client   signClient
 }
 
-var _ githubauth.Signer = (*Key)(nil)
+var _ ghkit.Signer = (*Key)(nil)
 
 // NewKey returns the Key that cfg names. It checks cfg and builds the
 // credential and the vault client, but contacts neither Microsoft Entra ID
@@ -259,10 +259,10 @@ func (k *Key) ID() KeyID {
 	return k.id
 }
 
-// SignRS256 implements githubauth.Signer with the vault's sign operation.
+// SignRS256 implements ghkit.Signer with the vault's sign operation.
 func (k *Key) SignRS256(ctx context.Context, digest []byte) ([]byte, error) {
 	if len(digest) != sha256.Size {
-		return nil, fmt.Errorf("%w: got %d bytes, want %d", githubauth.ErrDigestSize, len(digest), sha256.Size)
+		return nil, fmt.Errorf("%w: got %d bytes, want %d", ghkit.ErrDigestSize, len(digest), sha256.Size)
 	}
 	alg := azkeys.SignatureAlgorithmRS256
 	resp, err := k.client.Sign(ctx, k.id.Name, k.id.Version, azkeys.SignParameters{

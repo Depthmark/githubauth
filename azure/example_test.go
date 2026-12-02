@@ -4,8 +4,8 @@ import (
 	"log"
 	"os"
 
-	"github.com/depthmark/githubauth"
-	"github.com/depthmark/githubauth/azure"
+	"github.com/depthmark/go-ghkit"
+	"github.com/depthmark/go-ghkit/azure"
 )
 
 // The README shows the body of this example; TestREADME_ExampleIsExampleTest
@@ -21,8 +21,8 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	// The key is a githubauth.Signer: the App signs its JWT in the vault.
-	app, err := githubauth.New(githubauth.ClientID("Iv23liAbCdEf0123"), key)
+	// The key is a ghkit.Signer: the App signs its JWT in the vault.
+	app, err := ghkit.New(ghkit.ClientID("Iv23liAbCdEf0123"), key)
 	if err != nil {
 		log.Fatal(err)
 	}
