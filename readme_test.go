@@ -1,4 +1,4 @@
-package githubauth_test
+package ghkit_test
 
 import (
 	"os"

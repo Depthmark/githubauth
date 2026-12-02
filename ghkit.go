@@ -1,11 +1,11 @@
-// Package githubauth authenticates a service as a GitHub App. It signs the
+// Package ghkit authenticates a service as a GitHub App. It signs the
 // App JWT through a Signer, so the private key may stay in a vault, and
 // exchanges it for installation tokens narrowed to the permissions and
 // repositories the caller asks for. A token GitHub grants with more than
 // that is revoked and never returned.
 //
 // The package imports the standard library only.
-package githubauth
+package ghkit
 
 import (
 	"errors"

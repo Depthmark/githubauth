@@ -4,8 +4,8 @@
   "packages": {
     ".": {
       "release-type": "go",
-      "package-name": "githubauth",
-      "component": "githubauth",
+      "package-name": "go-ghkit",
+      "component": "go-ghkit",
       "include-component-in-tag": false,
       "changelog-type": "default",
       "bump-minor-pre-major": true,

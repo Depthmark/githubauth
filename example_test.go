@@ -1,4 +1,4 @@
-package githubauth_test
+package ghkit_test
 
 import (
 	"context"
@@ -13,7 +13,7 @@ import (
 	"net/http/httptest"
 	"time"
 
-	"github.com/depthmark/githubauth"
+	"github.com/depthmark/go-ghkit"
 )
 
 // fakeGitHub returns a fresh App key, made here so no private key is kept
@@ -41,7 +41,7 @@ func fakeGitHub() (pemBytes []byte, apiURL string) {
 			"expires_at":           time.Now().Add(time.Hour).UTC().Format(time.RFC3339),
 			"permissions":          map[string]string{"contents": "read", "metadata": "read"},
 			"repository_selection": "selected",
-			"repositories":         []map[string]string{{"name": "githubauth"}},
+			"repositories":         []map[string]string{{"name": "go-ghkit"}},
 		})
 	})
 	return pemBytes, httptest.NewServer(mux).URL
@@ -53,12 +53,12 @@ func Example() {
 	pemBytes, apiURL := fakeGitHub() // the App's private key, and the GitHub API
 	ctx := context.Background()
 
-	signer, err := githubauth.NewPEMSigner(pemBytes)
+	signer, err := ghkit.NewPEMSigner(pemBytes)
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Build the App once and share it: it caches the App JWT and each token.
-	app, err := githubauth.New(githubauth.AppID(12345), signer, githubauth.WithBaseURL(apiURL))
+	app, err := ghkit.New(ghkit.AppID(12345), signer, ghkit.WithBaseURL(apiURL))
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -67,14 +67,14 @@ func Example() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	tok, err := app.InstallationToken(ctx, inst.ID, githubauth.TokenRequest{
+	tok, err := app.InstallationToken(ctx, inst.ID, ghkit.TokenRequest{
 		Permissions:  map[string]string{"contents": "read"},
-		Repositories: []string{"githubauth"},
+		Repositories: []string{"go-ghkit"},
 	})
 	if err != nil {
 		log.Fatal(err)
 	}
 	// Send tok.Value as "Authorization: Bearer <value>" until tok.ExpiresAt.
 	fmt.Println(tok.Permissions, tok.Repositories)
-	// Output: map[contents:read metadata:read] [githubauth]
+	// Output: map[contents:read metadata:read] [go-ghkit]
 }
