@@ -4,7 +4,6 @@
   "packages": {
     ".": {
       "release-type": "go",
-      "release-as": "0.1.0",
       "package-name": "githubauth",
       "component": "githubauth",
       "include-component-in-tag": false,
@@ -14,8 +13,22 @@
       "draft": false,
       "prerelease": false,
       "exclude-paths": [
-        ".github"
+        ".github",
+        "azure"
       ]
+    },
+    "azure": {
+      "release-type": "go",
+      "package-name": "githubauth/azure",
+      "component": "azure",
+      "include-component-in-tag": true,
+      "tag-separator": "/",
+      "initial-version": "0.1.0",
+      "changelog-type": "default",
+      "bump-minor-pre-major": true,
+      "bump-patch-for-minor-pre-major": true,
+      "draft": false,
+      "prerelease": false
     }
   }
 }

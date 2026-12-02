@@ -8,6 +8,9 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'azure/go.mod'
+      - 'azure/go.sum'
+      - 'azure/README.md'
       - 'testdata/**'
       - 'README.md'
       - 'Makefile'
@@ -18,6 +21,9 @@ on:
       - '**.go'
       - 'go.mod'
       - 'go.sum'
+      - 'azure/go.mod'
+      - 'azure/go.sum'
+      - 'azure/README.md'
       - 'testdata/**'
       - 'README.md'
       - 'Makefile'
@@ -65,3 +71,8 @@ jobs:
 
       - name: go.mod is tidy
         run: make tidy-check
+
+      # The reusable Go workflow tests the root module only; this runs the
+      # race tests of every module, azure included.
+      - name: Race tests of every module
+        run: make test-race
