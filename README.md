@@ -1,12 +1,12 @@
-# githubauth
+# go-ghkit
 
 Authenticate a Go service as a GitHub App: sign the App JWT with a PEM or any `Signer`, and get a cached installation token narrowed to the permissions and repositories you ask for. The module imports the standard library only.
 
 ```sh
-go get github.com/depthmark/githubauth
+go get github.com/depthmark/go-ghkit
 ```
 
-Versions before v1 may change the API in a minor release.
+Formerly `github.com/depthmark/githubauth`, whose `v0.1.0` stays at that path. Versions before v1 may change the API in a minor release.
 
 ## Get a token
 
@@ -14,12 +14,12 @@ Versions before v1 may change the API in a minor release.
 pemBytes, apiURL := fakeGitHub() // the App's private key, and the GitHub API
 ctx := context.Background()
 
-signer, err := githubauth.NewPEMSigner(pemBytes)
+signer, err := ghkit.NewPEMSigner(pemBytes)
 if err != nil {
 	log.Fatal(err)
 }
 // Build the App once and share it: it caches the App JWT and each token.
-app, err := githubauth.New(githubauth.AppID(12345), signer, githubauth.WithBaseURL(apiURL))
+app, err := ghkit.New(ghkit.AppID(12345), signer, ghkit.WithBaseURL(apiURL))
 if err != nil {
 	log.Fatal(err)
 }
@@ -28,9 +28,9 @@ inst, err := app.OrgInstallation(ctx, "depthmark")
 if err != nil {
 	log.Fatal(err)
 }
-tok, err := app.InstallationToken(ctx, inst.ID, githubauth.TokenRequest{
+tok, err := app.InstallationToken(ctx, inst.ID, ghkit.TokenRequest{
 	Permissions:  map[string]string{"contents": "read"},
-	Repositories: []string{"githubauth"},
+	Repositories: []string{"go-ghkit"},
 })
 if err != nil {
 	log.Fatal(err)
@@ -39,7 +39,7 @@ if err != nil {
 fmt.Println(tok.Permissions, tok.Repositories)
 ```
 
-This is `Example` in [`example_test.go`](example_test.go), run by `go test`. Leave `WithBaseURL` out for github.com; on GitHub Enterprise Server, pass `https://HOST/api/v3`. To keep the key in Azure Key Vault, use [`githubauth/azure`](azure/README.md); for another vault, implement `Signer`.
+This is `Example` in [`example_test.go`](example_test.go), run by `go test`. Leave `WithBaseURL` out for github.com; on GitHub Enterprise Server, pass `https://HOST/api/v3`. To keep the key in Azure Key Vault, use [`githubauth/azure`](azure/README.md), which keeps its path until it moves under go-ghkit; for another vault, implement `Signer`.
 
 ## What it guarantees
 

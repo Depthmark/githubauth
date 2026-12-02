@@ -1,4 +1,4 @@
-package githubauth
+package ghkit
 
 import (
 	"bytes"
@@ -28,7 +28,7 @@ func TestInstallationToken_NarrowedToTheRequest(t *testing.T) {
 
 	tok, err := app.InstallationToken(context.Background(), 42, TokenRequest{
 		Permissions:  map[string]string{"contents": "read", "issues": "write"},
-		Repositories: []string{"zeta", "githubauth", "GitHubAuth"},
+		Repositories: []string{"zeta", "go-ghkit", "Go-GHKit"},
 	})
 	if err != nil {
 		t.Fatalf("InstallationToken: %v", err)
@@ -42,7 +42,7 @@ func TestInstallationToken_NarrowedToTheRequest(t *testing.T) {
 	if !maps.Equal(bodies[0].Permissions, wantPerms) {
 		t.Errorf("requested permissions = %v, want %v", bodies[0].Permissions, wantPerms)
 	}
-	if want := []string{"githubauth", "zeta"}; !slices.Equal(bodies[0].Repositories, want) {
+	if want := []string{"go-ghkit", "zeta"}; !slices.Equal(bodies[0].Repositories, want) {
 		t.Errorf("requested repositories = %v, want %v, sorted with duplicates removed", bodies[0].Repositories, want)
 	}
 
@@ -56,7 +56,7 @@ func TestInstallationToken_NarrowedToTheRequest(t *testing.T) {
 	if !maps.Equal(tok.Permissions, wantGrant) {
 		t.Errorf("granted permissions = %v, want %v", tok.Permissions, wantGrant)
 	}
-	if want := []string{"githubauth", "zeta"}; !slices.Equal(tok.Repositories, want) {
+	if want := []string{"go-ghkit", "zeta"}; !slices.Equal(tok.Repositories, want) {
 		t.Errorf("granted repositories = %v, want %v", tok.Repositories, want)
 	}
 }
@@ -159,8 +159,8 @@ func TestInstallationToken_EachScopeGetsItsOwnToken(t *testing.T) {
 	read := ask(map[string]string{"contents": "read"}, nil)
 	ask(map[string]string{"contents": "write"}, nil)
 	ask(map[string]string{"contents": "read", "issues": "read"}, nil)
-	one := ask(map[string]string{"contents": "read"}, []string{"githubauth"})
-	two := ask(map[string]string{"contents": "read"}, []string{"githubauth", "other"})
+	one := ask(map[string]string{"contents": "read"}, []string{"go-ghkit"})
+	two := ask(map[string]string{"contents": "read"}, []string{"go-ghkit", "other"})
 	if n := gh.tokenRequests.Load(); n != 5 {
 		t.Fatalf("token requests = %d, want 5 for 5 scopes", n)
 	}
@@ -169,10 +169,10 @@ func TestInstallationToken_EachScopeGetsItsOwnToken(t *testing.T) {
 	if got := ask(map[string]string{"contents": "read"}, nil); got.Value != read.Value {
 		t.Errorf("same permissions got %q, want %q", got.Value, read.Value)
 	}
-	if got := ask(map[string]string{"contents": "read"}, []string{"GitHubAuth"}); got.Value != one.Value {
+	if got := ask(map[string]string{"contents": "read"}, []string{"Go-GHKit"}); got.Value != one.Value {
 		t.Errorf("same repository in another case got %q, want %q", got.Value, one.Value)
 	}
-	if got := ask(map[string]string{"contents": "read"}, []string{"Other", "githubauth", "other"}); got.Value != two.Value {
+	if got := ask(map[string]string{"contents": "read"}, []string{"Other", "go-ghkit", "other"}); got.Value != two.Value {
 		t.Errorf("same repositories reordered got %q, want %q", got.Value, two.Value)
 	}
 	if n := gh.tokenRequests.Load(); n != 5 {
@@ -235,11 +235,11 @@ func TestInstallationToken_WiderGrantIsRevokedAndRefused(t *testing.T) {
 		name  string
 		grant func(tokenBody) grantJSON
 	}{
-		{name: "a permission not requested", grant: selected(map[string]string{"contents": "read", "issues": "read"}, "githubauth")},
-		{name: "a level above the request", grant: selected(map[string]string{"contents": "write"}, "githubauth")},
-		{name: "a level the App does not know", grant: selected(map[string]string{"contents": "maintain"}, "githubauth")},
-		{name: "metadata above read", grant: selected(map[string]string{"contents": "read", "metadata": "write"}, "githubauth")},
-		{name: "a repository not requested", grant: selected(map[string]string{"contents": "read"}, "githubauth", "other")},
+		{name: "a permission not requested", grant: selected(map[string]string{"contents": "read", "issues": "read"}, "go-ghkit")},
+		{name: "a level above the request", grant: selected(map[string]string{"contents": "write"}, "go-ghkit")},
+		{name: "a level the App does not know", grant: selected(map[string]string{"contents": "maintain"}, "go-ghkit")},
+		{name: "metadata above read", grant: selected(map[string]string{"contents": "read", "metadata": "write"}, "go-ghkit")},
+		{name: "a repository not requested", grant: selected(map[string]string{"contents": "read"}, "go-ghkit", "other")},
 		{name: "every repository", grant: func(tokenBody) grantJSON {
 			return grantJSON{Permissions: map[string]string{"contents": "read"}, RepositorySelection: "all"}
 		}},
@@ -250,7 +250,7 @@ func TestInstallationToken_WiderGrantIsRevokedAndRefused(t *testing.T) {
 			gh := newFakeGitHub(t)
 			gh.grant = tt.grant
 			app, _ := newTestApp(t, gh.URL, testSigner(t))
-			req := TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{"githubauth"}}
+			req := TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{"go-ghkit"}}
 
 			tok, err := app.InstallationToken(context.Background(), 42, req)
 			if !errors.Is(err, ErrWiderGrant) {
@@ -287,7 +287,7 @@ func TestInstallationToken_MetadataReadIsAccepted(t *testing.T) {
 }
 
 func TestInstallationToken_UnusableAnswerIsRefused(t *testing.T) {
-	repoRequest := TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{"githubauth"}}
+	repoRequest := TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{"go-ghkit"}}
 	tests := []struct {
 		name        string
 		req         TokenRequest
@@ -369,7 +369,7 @@ func TestInstallationToken_InvalidRequestsAreRefusedBeforeGitHub(t *testing.T) {
 		{name: "empty level", id: 42, req: TokenRequest{Permissions: map[string]string{"contents": ""}}},
 		{name: "too many permissions", id: 42, req: TokenRequest{Permissions: manyPerms}},
 		{name: "empty repository list", id: 42, req: TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{}}},
-		{name: "repository with its owner", id: 42, req: TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{"depthmark/githubauth"}}},
+		{name: "repository with its owner", id: 42, req: TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{"depthmark/go-ghkit"}}},
 		{name: "repository \"..\"", id: 42, req: TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{".."}}},
 		{name: "empty repository name", id: 42, req: TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{""}}},
 		{name: "501 repositories", id: 42, req: TokenRequest{Permissions: map[string]string{"contents": "read"},
@@ -420,7 +420,7 @@ func TestInstallationToken_RedirectIsNotFollowed(t *testing.T) {
 func TestInstallationToken_CallerChangesDoNotReachTheCache(t *testing.T) {
 	gh := newFakeGitHub(t)
 	app, _ := newTestApp(t, gh.URL, testSigner(t))
-	req := TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{"githubauth"}}
+	req := TokenRequest{Permissions: map[string]string{"contents": "read"}, Repositories: []string{"go-ghkit"}}
 
 	first, err := app.InstallationToken(context.Background(), 42, req)
 	if err != nil {
@@ -431,12 +431,12 @@ func TestInstallationToken_CallerChangesDoNotReachTheCache(t *testing.T) {
 	req.Permissions["contents"] = "write"
 
 	again, err := app.InstallationToken(context.Background(), 42, TokenRequest{
-		Permissions: map[string]string{"contents": "read"}, Repositories: []string{"githubauth"},
+		Permissions: map[string]string{"contents": "read"}, Repositories: []string{"go-ghkit"},
 	})
 	if err != nil {
 		t.Fatalf("InstallationToken: %v", err)
 	}
-	if again.Permissions["contents"] != "read" || again.Repositories[0] != "githubauth" {
+	if again.Permissions["contents"] != "read" || again.Repositories[0] != "go-ghkit" {
 		t.Fatalf("cached token changed to %v %v by its caller", again.Permissions, again.Repositories)
 	}
 }

@@ -1,4 +1,4 @@
-package githubauth
+package ghkit
 
 import (
 	"context"
@@ -20,8 +20,8 @@ func TestInstallation_Found(t *testing.T) {
 		{name: "organization", lookup: func(a *App, ctx context.Context) (Installation, error) { return a.OrgInstallation(ctx, "depthmark") },
 			wantPath: "/orgs/depthmark/installation", wantAccount: "depthmark"},
 		{name: "repository", lookup: func(a *App, ctx context.Context) (Installation, error) {
-			return a.RepoInstallation(ctx, "depthmark", "githubauth")
-		}, wantPath: "/repos/depthmark/githubauth/installation", wantAccount: "depthmark"},
+			return a.RepoInstallation(ctx, "depthmark", "go-ghkit")
+		}, wantPath: "/repos/depthmark/go-ghkit/installation", wantAccount: "depthmark"},
 		{name: "user", lookup: func(a *App, ctx context.Context) (Installation, error) { return a.UserInstallation(ctx, "mona_octo") },
 			wantPath: "/users/mona_octo/installation", wantAccount: "mona_octo"},
 	}

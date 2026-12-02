@@ -1,4 +1,4 @@
-package githubauth
+package ghkit
 
 import (
 	"context"

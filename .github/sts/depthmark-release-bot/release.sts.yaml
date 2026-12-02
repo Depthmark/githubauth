@@ -2,7 +2,7 @@
 issuer: https://token.actions.githubusercontent.com
 audience: github-sts
 claim_pattern:
-  job_workflow_ref: 'Depthmark/githubauth/\.github/workflows/release-please\.yml@refs/heads/main'
+  job_workflow_ref: 'Depthmark/go-ghkit/\.github/workflows/release-please\.yml@refs/heads/main'
 github:
   sources:
     - owner_id: "268749784"

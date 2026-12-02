@@ -26,7 +26,7 @@ jobs:
         with:
           sts-url: https://github-sts.adelisle.com
           audience: github-sts
-          scope: Depthmark/githubauth
+          scope: Depthmark/go-ghkit
           identity: release
           app: depthmark-release-bot
 
