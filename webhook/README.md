@@ -34,6 +34,34 @@ default:
 
 This is `Example` in [`example_test.go`](example_test.go), run by `go test`. To rotate the secret, give both, switch the secret in GitHub, then drop the old one.
 
+## Receive deliveries
+
+```go
+current, next := readSecrets()
+verifier, err := webhook.NewVerifier(1<<20, current, next)
+if err != nil {
+	log.Fatal(err)
+}
+handler, err := webhook.NewHandler(verifier,
+	func(w http.ResponseWriter, r *http.Request, d webhook.Delivery) {
+		// Queue d, then answer within GitHub's 10 seconds.
+		w.WriteHeader(http.StatusAccepted)
+	},
+	func(w http.ResponseWriter, r *http.Request, status int, err error) {
+		// Log the reason; send the client a stable code only.
+		slog.WarnContext(r.Context(), "webhook refused", "status", status, "err", err)
+		http.Error(w, http.StatusText(status), status)
+	})
+if err != nil {
+	log.Fatal(err)
+}
+// Mount it without a method, so it answers a GET with its own 405.
+mux := http.NewServeMux()
+mux.Handle("/webhook", handler)
+```
+
+This is `ExampleHandler`. The `Handler` answers a verified `ping` with 200 itself, and writes a refusal's status when your function writes nothing; every other response is yours.
+
 ## What it guarantees
 
 | You get | Or an error, and no payload |
