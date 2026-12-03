@@ -11,6 +11,10 @@
 // the caller passes as Config.TokenFile, for that identity, provided the
 // identity's federated credential trusts the pod's service account.
 //
+// A service that signs with several keys opens them through one Provider, so
+// the keys of one identity share one credential and its Microsoft Entra
+// token; NewKey opens a single key.
+//
 // This module is the only one in go-ghkit that imports the Azure SDK.
 package azure
 
@@ -23,6 +27,7 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
@@ -203,6 +208,115 @@ func workloadIdentity(base azidentity.WorkloadIdentityCredentialOptions) credent
 	}
 }
 
+// Provider opens the keys a service signs with. It builds one credential per
+// identity, so the keys of one identity share one Microsoft Entra token, and
+// one Key Vault client per vault and identity. No credential is shared across
+// identities, whatever vault their keys are in. It is safe for concurrent use.
+//
+// Its maps are not capped: each entry comes from a key the service opens from
+// its own configuration, never from request input, so they hold as many
+// identities and vaults as that configuration names.
+type Provider struct {
+	newCredential credentialFunc
+	newClient     clientFunc
+	options       azkeys.ClientOptions
+
+	mu      sync.Mutex
+	creds   map[Identity]azcore.TokenCredential // guarded by mu
+	clients map[clientKey]signClient            // guarded by mu
+}
+
+type clientKey struct {
+	vaultURL string
+	identity Identity
+}
+
+// NewProvider returns a Provider that exchanges the token in tokenFile, the
+// value Config.TokenFile holds for NewKey, for each identity a key names. It
+// builds no credential yet and contacts nothing: each credential is built
+// when the first key of its identity is opened.
+func NewProvider(tokenFile string) (*Provider, error) {
+	tokenFile = strings.TrimSpace(tokenFile)
+	if tokenFile == "" {
+		return nil, fmt.Errorf("%w: TokenFile must be the path of a service account token projected for audience api://AzureADTokenExchange, which %s holds where the workload identity webhook runs",
+			ErrInvalidConfig, FederatedTokenFileEnv)
+	}
+	return newProvider(workloadIdentity(azidentity.WorkloadIdentityCredentialOptions{TokenFilePath: tokenFile}),
+		newKeyVaultClient, azkeys.ClientOptions{}), nil
+}
+
+func newProvider(newCredential credentialFunc, newClient clientFunc, options azkeys.ClientOptions) *Provider {
+	options.Retry = policy.RetryOptions{
+		MaxRetries:    signMaxRetries,
+		TryTimeout:    signTryTimeout,
+		RetryDelay:    signRetryDelay,
+		MaxRetryDelay: signMaxRetryDelay,
+	}
+	return &Provider{
+		newCredential: newCredential,
+		newClient:     newClient,
+		options:       options,
+		creds:         make(map[Identity]azcore.TokenCredential),
+		clients:       make(map[clientKey]signClient),
+	}
+}
+
+// Key returns the Key that keyID names, signing as the identity that clientID
+// and tenantID name. It checks all three before it builds anything, reuses
+// the identity's credential and the vault's client when an earlier key built
+// them, and contacts neither Microsoft Entra ID nor the vault: an unreadable
+// token file, an identity that does not trust the pod, or a missing
+// permission surfaces at the first signature, which a service can force at
+// startup.
+func (p *Provider) Key(keyID, clientID, tenantID string) (*Key, error) {
+	id, err := ParseKeyID(keyID)
+	if err != nil {
+		return nil, err
+	}
+	identity, err := ParseIdentity(clientID, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	client, err := p.client(id.VaultURL, identity)
+	if err != nil {
+		return nil, err
+	}
+	return &Key{id: id, identity: identity, client: client}, nil
+}
+
+// client returns the vault's client for identity, building the identity's
+// credential first when no key has yet. Building either does no I/O, so the
+// lock is held throughout: concurrent keys of one identity build one
+// credential.
+func (p *Provider) client(vaultURL string, identity Identity) (signClient, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	key := clientKey{vaultURL: vaultURL, identity: identity}
+	if c, ok := p.clients[key]; ok {
+		return c, nil
+	}
+	cred, cached := p.creds[identity]
+	if !cached {
+		var err error
+		cred, err = p.newCredential(identity)
+		if err != nil {
+			return nil, fmt.Errorf("building the Azure credential for identity %s: %w", identity, err)
+		}
+	}
+	options := p.options
+	c, err := p.newClient(vaultURL, cred, &options)
+	if err != nil {
+		return nil, fmt.Errorf("building the Key Vault client for %s: %w", vaultURL, err)
+	}
+	// Both are kept only once both exist, so every cached credential has a
+	// client and a failed key leaves nothing behind for the next one to trip on.
+	if !cached {
+		p.creds[identity] = cred
+	}
+	p.clients[key] = c
+	return c, nil
+}
+
 // Key signs with one key in a vault, as one identity. It is a
 // ghkit.Signer, and safe for concurrent use.
 type Key struct {
@@ -213,45 +327,23 @@ type Key struct {
 
 var _ ghkit.Signer = (*Key)(nil)
 
-// NewKey returns the Key that cfg names. It checks cfg and builds the
-// credential and the vault client, but contacts neither Microsoft Entra ID
-// nor the vault: an unreadable token file, an identity that does not trust
-// the pod, or a missing permission surfaces at the first signature, which a
-// service can force at startup by looking up its installation.
+// NewKey returns the Key that cfg names, from a Provider of its own: a
+// service with several keys of one identity uses one Provider instead, so
+// they share a credential. It checks cfg and builds the credential and the
+// vault client, but contacts neither Microsoft Entra ID nor the vault: an
+// unreadable token file, an identity that does not trust the pod, or a
+// missing permission surfaces at the first signature, which a service can
+// force at startup by looking up its installation.
 func NewKey(cfg Config) (*Key, error) {
-	tokenFile := strings.TrimSpace(cfg.TokenFile)
-	if tokenFile == "" {
-		return nil, fmt.Errorf("%w: TokenFile must be the path of a service account token projected for audience api://AzureADTokenExchange, which %s holds where the workload identity webhook runs",
-			ErrInvalidConfig, FederatedTokenFileEnv)
+	p, err := NewProvider(cfg.TokenFile)
+	if err != nil {
+		return nil, err
 	}
-	return newKey(cfg, workloadIdentity(azidentity.WorkloadIdentityCredentialOptions{TokenFilePath: tokenFile}),
-		newKeyVaultClient, azkeys.ClientOptions{})
+	return p.Key(cfg.KeyID, cfg.ClientID, cfg.TenantID)
 }
 
 func newKey(cfg Config, newCredential credentialFunc, newClient clientFunc, options azkeys.ClientOptions) (*Key, error) {
-	id, err := ParseKeyID(cfg.KeyID)
-	if err != nil {
-		return nil, err
-	}
-	identity, err := ParseIdentity(cfg.ClientID, cfg.TenantID)
-	if err != nil {
-		return nil, err
-	}
-	cred, err := newCredential(identity)
-	if err != nil {
-		return nil, fmt.Errorf("building the Azure credential for identity %s: %w", identity, err)
-	}
-	options.Retry = policy.RetryOptions{
-		MaxRetries:    signMaxRetries,
-		TryTimeout:    signTryTimeout,
-		RetryDelay:    signRetryDelay,
-		MaxRetryDelay: signMaxRetryDelay,
-	}
-	client, err := newClient(id.VaultURL, cred, &options)
-	if err != nil {
-		return nil, fmt.Errorf("building the Key Vault client for %s: %w", id.VaultURL, err)
-	}
-	return &Key{id: id, identity: identity, client: client}, nil
+	return newProvider(newCredential, newClient, options).Key(cfg.KeyID, cfg.ClientID, cfg.TenantID)
 }
 
 // ID returns the key's identifier, for logs. It is not a secret.
