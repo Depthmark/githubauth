@@ -30,6 +30,29 @@ _ = app // look up installations and ask for tokens as with a PEM
 
 This is `Example` in [`example_test.go`](example_test.go), compiled by `go test`. The package never reads the environment itself: the service passes the token file's path.
 
+## Sign with several keys
+
+```go
+provider, err := azure.NewProvider(os.Getenv(azure.FederatedTokenFileEnv))
+if err != nil {
+	log.Fatal(err)
+}
+// Both keys sign as one identity, so they share one credential and its
+// Microsoft Entra token.
+for _, keyID := range []string{
+	"https://example.vault.azure.net/keys/github-app-checkout",
+	"https://example.vault.azure.net/keys/github-app-deploy",
+} {
+	key, err := provider.Key(keyID, "11111111-1111-1111-1111-111111111111", "33333333-3333-3333-3333-333333333333")
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = key // pass each key to ghkit.New for its own App
+}
+```
+
+This is `ExampleProvider`. A `Provider` builds one credential per identity and one client per vault and identity, and never shares a credential across identities.
+
 ## Set up Azure
 
 1. Import the App's PEM as an RSA key that can only sign: `az keyvault key import --vault-name <vault> --name github-app --pem-file app.pem --ops sign`.
@@ -45,6 +68,7 @@ This is `Example` in [`example_test.go`](example_test.go), compiled by `go test`
 | Nothing sent to Azure before the first signature | `ErrInvalidConfig` for a bad key ID, client ID or tenant ID, or an empty `TokenFile` |
 | The configured identity, even where `AZURE_CLIENT_ID` and `AZURE_TENANT_ID` name another | An explanation when the vault is in another tenant |
 | One sign call per App JWT, retried twice for throttling or a 5xx, 3 seconds per try | One line naming the key, the identity, Key Vault's status, code and message, and the usual cause |
+| One credential per identity through a `Provider`, so its keys share one Entra token | An error naming the identity or the vault that failed to build, with nothing cached |
 
 ## Check
 

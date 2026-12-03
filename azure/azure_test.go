@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -243,6 +244,191 @@ func TestNewKey_BoundsEachSignCall(t *testing.T) {
 	want := policy.RetryOptions{MaxRetries: 2, TryTimeout: 3 * time.Second, RetryDelay: 200 * time.Millisecond, MaxRetryDelay: time.Second}
 	if got.MaxRetries != want.MaxRetries || got.TryTimeout != want.TryTimeout || got.RetryDelay != want.RetryDelay || got.MaxRetryDelay != want.MaxRetryDelay {
 		t.Fatalf("retry options = %+v, want %+v", got, want)
+	}
+}
+
+func TestNewProvider_NeedsTheTokenFile(t *testing.T) {
+	tests := []struct {
+		name      string
+		tokenFile string
+		wantErr   bool
+	}{
+		{name: "empty", tokenFile: "", wantErr: true},
+		{name: "only spaces", tokenFile: "  ", wantErr: true},
+		{name: "a path", tokenFile: "/var/run/secrets/azure/tokens/azure-identity-token"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p, err := NewProvider(tt.tokenFile)
+			switch {
+			case tt.wantErr && (!errors.Is(err, ErrInvalidConfig) || !strings.Contains(err.Error(), "TokenFile") || p != nil):
+				t.Fatalf("NewProvider = %v, %v, want ErrInvalidConfig naming TokenFile and no provider", p, err)
+			case !tt.wantErr && (err != nil || p == nil):
+				t.Fatalf("NewProvider = %v, %v, want a provider", p, err)
+			}
+		})
+	}
+}
+
+// TestProvider_OneClientPerVault checks that three keys of one identity in
+// two vaults build one credential and two clients.
+func TestProvider_OneClientPerVault(t *testing.T) {
+	built := 0
+	p := newProvider(func(Identity) (azcore.TokenCredential, error) {
+		built++
+		return staticCredential{}, nil
+	}, fakeClient, azkeys.ClientOptions{})
+	for _, keyID := range []string{
+		"https://one.vault.azure.net/keys/dev",
+		"https://one.vault.azure.net/keys/production",
+		"https://two.vault.azure.net/keys/dev",
+	} {
+		if _, err := p.Key(keyID, identityA, tenantT); err != nil {
+			t.Fatalf("Key(%q): %v", keyID, err)
+		}
+	}
+	if built != 1 {
+		t.Errorf("credentials built = %d, want 1 (one identity)", built)
+	}
+	if got := len(p.clients); got != 2 {
+		t.Errorf("clients = %d, want 2 (one per vault)", got)
+	}
+}
+
+// TestProvider_OneCredentialPerIdentity checks that the keys of one identity
+// share its credential, whatever the vault and however its GUIDs are spelt,
+// that the same client ID in another tenant is another identity, and that
+// each vault and identity gets its own client: keys of two identities in one
+// vault build two credentials and two clients.
+func TestProvider_OneCredentialPerIdentity(t *testing.T) {
+	built := map[Identity]int{}
+	p := newProvider(func(id Identity) (azcore.TokenCredential, error) {
+		built[id]++
+		return staticCredential{}, nil
+	}, fakeClient, azkeys.ClientOptions{})
+	for _, k := range []struct{ keyID, clientID, tenantID string }{
+		{"https://one.vault.azure.net/keys/a", identityA, tenantT},
+		{"https://two.vault.azure.net/keys/b", identityA, tenantT},
+		{"https://two.vault.azure.net/keys/c", strings.ToUpper(identityA), tenantT},
+		{"https://two.vault.azure.net/keys/d", identityB, tenantT},
+		{"https://three.vault.azure.net/keys/e", identityA, otherTenant},
+		{"https://three.vault.azure.net/keys/f", identityA, strings.ToUpper(otherTenant)},
+	} {
+		if _, err := p.Key(k.keyID, k.clientID, k.tenantID); err != nil {
+			t.Fatalf("Key(%q, %q, %q): %v", k.keyID, k.clientID, k.tenantID, err)
+		}
+	}
+	want := []Identity{{ClientID: identityA, TenantID: tenantT}, {ClientID: identityB, TenantID: tenantT}, {ClientID: identityA, TenantID: otherTenant}}
+	if len(built) != len(want) {
+		t.Fatalf("credentials built = %v, want one each for %v", built, want)
+	}
+	for _, id := range want {
+		if built[id] != 1 {
+			t.Errorf("credentials built for %v = %d, want 1", id, built[id])
+		}
+	}
+	if got := len(p.clients); got != 4 {
+		t.Errorf("clients = %d, want 4 (one per vault and identity)", got)
+	}
+}
+
+func TestProvider_NamesTheIdentityWhoseCredentialFailed(t *testing.T) {
+	p := newProvider(func(Identity) (azcore.TokenCredential, error) {
+		return nil, errors.New("no token file")
+	}, fakeClient, azkeys.ClientOptions{})
+	_, err := p.Key(testKeyID, identityA, tenantT)
+	if err == nil || !strings.Contains(err.Error(), identityA+" in tenant "+tenantT) || !strings.Contains(err.Error(), "no token file") {
+		t.Fatalf("error = %v, want it to name the identity and its tenant and keep the cause", err)
+	}
+	if len(p.creds) != 0 || len(p.clients) != 0 {
+		t.Errorf("credentials = %d, clients = %d, want none after a failed key", len(p.creds), len(p.clients))
+	}
+}
+
+// TestProvider_CachesNothingWhenTheClientFails checks that a key whose vault
+// client cannot be built leaves neither its credential nor a client behind,
+// so every cached credential has a client.
+func TestProvider_CachesNothingWhenTheClientFails(t *testing.T) {
+	p := newProvider(fixedCredential(staticCredential{}), func(string, azcore.TokenCredential, *azkeys.ClientOptions) (signClient, error) {
+		return nil, errors.New("no client for this vault")
+	}, azkeys.ClientOptions{})
+	_, err := p.Key(testKeyID, identityA, tenantT)
+	if err == nil || !strings.Contains(err.Error(), "https://example.vault.azure.net") || !strings.Contains(err.Error(), "no client for this vault") {
+		t.Fatalf("error = %v, want it to name the vault and keep the client's failure", err)
+	}
+	if len(p.creds) != 0 || len(p.clients) != 0 {
+		t.Errorf("credentials = %d, clients = %d, want none after a failed key", len(p.creds), len(p.clients))
+	}
+}
+
+// TestProvider_RetriesWhatFailedToBuild opens one key four times: the
+// credential fails, then the client, then both build. Nothing a failure left
+// half built is reused, and the fourth key builds nothing.
+func TestProvider_RetriesWhatFailedToBuild(t *testing.T) {
+	credsBuilt, clientsBuilt := 0, 0
+	p := newProvider(func(Identity) (azcore.TokenCredential, error) {
+		credsBuilt++
+		if credsBuilt == 1 {
+			return nil, errors.New("token file not mounted yet")
+		}
+		return staticCredential{}, nil
+	}, func(string, azcore.TokenCredential, *azkeys.ClientOptions) (signClient, error) {
+		clientsBuilt++
+		if clientsBuilt == 1 {
+			return nil, errors.New("vault client refused")
+		}
+		return &fakeSignClient{}, nil
+	}, azkeys.ClientOptions{})
+
+	for i, wantErr := range []string{"token file not mounted yet", "vault client refused", "", ""} {
+		k, err := p.Key(testKeyID, identityA, tenantT)
+		switch {
+		case wantErr != "" && (err == nil || !strings.Contains(err.Error(), wantErr)):
+			t.Fatalf("key %d: error = %v, want %q", i+1, err, wantErr)
+		case wantErr == "" && (err != nil || k == nil):
+			t.Fatalf("key %d = %v, %v, want a key", i+1, k, err)
+		}
+	}
+	if credsBuilt != 3 || clientsBuilt != 2 {
+		t.Errorf("credentials built = %d, clients built = %d, want 3 and 2", credsBuilt, clientsBuilt)
+	}
+}
+
+// TestProvider_ConcurrentKeysOfOneIdentityBuildOneCredential opens 50 keys of
+// one identity in one vault at once; run with -race.
+func TestProvider_ConcurrentKeysOfOneIdentityBuildOneCredential(t *testing.T) {
+	const callers = 50
+	var credsBuilt, clientsBuilt atomic.Int32
+	p := newProvider(func(Identity) (azcore.TokenCredential, error) {
+		credsBuilt.Add(1)
+		return staticCredential{}, nil
+	}, func(string, azcore.TokenCredential, *azkeys.ClientOptions) (signClient, error) {
+		clientsBuilt.Add(1)
+		return &fakeSignClient{}, nil
+	}, azkeys.ClientOptions{})
+
+	start := make(chan struct{})
+	errs := make([]error, callers)
+	var wg sync.WaitGroup
+	for i := range callers {
+		wg.Go(func() {
+			<-start
+			_, errs[i] = p.Key(fmt.Sprintf("https://example.vault.azure.net/keys/app-%d", i), identityA, tenantT)
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	for i, err := range errs {
+		if err != nil {
+			t.Fatalf("key %d: %v", i, err)
+		}
+	}
+	if got := credsBuilt.Load(); got != 1 {
+		t.Errorf("credentials built = %d, want 1", got)
+	}
+	if got := clientsBuilt.Load(); got != 1 {
+		t.Errorf("clients built = %d, want 1", got)
 	}
 }
 
@@ -555,6 +741,12 @@ func newFakeVaultKey(t *testing.T, srv *httptest.Server, cred azcore.TokenCreden
 // fixedCredential builds the same credential for every identity.
 func fixedCredential(cred azcore.TokenCredential) credentialFunc {
 	return func(Identity) (azcore.TokenCredential, error) { return cred, nil }
+}
+
+// fakeClient builds a vault client that signs nothing, for tests that only
+// count what a Provider builds.
+func fakeClient(string, azcore.TokenCredential, *azkeys.ClientOptions) (signClient, error) {
+	return &fakeSignClient{}, nil
 }
 
 func unsetEnv(t *testing.T, name string) {
