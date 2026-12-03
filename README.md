@@ -120,7 +120,7 @@ This is `ExampleWithTrace`. A request that started the signature reports `miss`,
 
 ## Verify a webhook delivery
 
-Use [`go-ghkit/webhook`](webhook/README.md) instead of go-github's `ValidatePayload`. It accepts `X-Hub-Signature-256` only, against the current and the next secret, over a body capped at a size you name, and it refuses to start without a secret.
+Use [`go-ghkit/webhook`](webhook/README.md) instead of go-github's `ValidatePayload`. It accepts `X-Hub-Signature-256` only, against the current and the next secret, over a body capped at a size you name, and it refuses to start without a secret. Its `Handler` serves the endpoint and leaves every response body to your functions.
 
 ## Check
 

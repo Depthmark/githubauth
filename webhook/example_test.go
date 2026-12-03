@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 
@@ -57,4 +58,33 @@ func Example() {
 		fmt.Println(d.Event, d.ID)
 	}
 	// Output: workflow_job 72d3162e-cc78-11e3-81ab-4c9367dc0958
+}
+
+func ExampleHandler() {
+	current, next := readSecrets()
+	verifier, err := webhook.NewVerifier(1<<20, current, next)
+	if err != nil {
+		log.Fatal(err)
+	}
+	handler, err := webhook.NewHandler(verifier,
+		func(w http.ResponseWriter, r *http.Request, d webhook.Delivery) {
+			// Queue d, then answer within GitHub's 10 seconds.
+			w.WriteHeader(http.StatusAccepted)
+		},
+		func(w http.ResponseWriter, r *http.Request, status int, err error) {
+			// Log the reason; send the client a stable code only.
+			slog.WarnContext(r.Context(), "webhook refused", "status", status, "err", err)
+			http.Error(w, http.StatusText(status), status)
+		})
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Mount it without a method, so it answers a GET with its own 405.
+	mux := http.NewServeMux()
+	mux.Handle("/webhook", handler)
+
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, deliveryFromGitHub())
+	fmt.Println(w.Code)
+	// Output: 202
 }
