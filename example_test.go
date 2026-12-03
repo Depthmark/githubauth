@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"time"
 
 	"github.com/depthmark/go-ghkit"
@@ -44,11 +45,18 @@ func fakeGitHub() (pemBytes []byte, apiURL string) {
 			"repositories":         []map[string]string{{"name": "go-ghkit"}},
 		})
 	})
+	mux.HandleFunc("GET /app", func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ey") {
+			answer(w, http.StatusUnauthorized, map[string]string{"message": "A JSON web token could not be decoded"})
+			return
+		}
+		answer(w, http.StatusOK, map[string]any{"id": 12345, "slug": "example"})
+	})
 	return pemBytes, httptest.NewServer(mux).URL
 }
 
-// The README shows the body of this example, from pemBytes to Println;
-// TestREADME_ExampleIsExampleTest keeps the two identical.
+// The README shows the bodies of the examples, from pemBytes to the last
+// Println; TestREADME_ExamplesAreExampleTests keeps them identical.
 func Example() {
 	pemBytes, apiURL := fakeGitHub() // the App's private key, and the GitHub API
 	ctx := context.Background()
@@ -77,4 +85,68 @@ func Example() {
 	// Send tok.Value as "Authorization: Bearer <value>" until tok.ExpiresAt.
 	fmt.Println(tok.Permissions, tok.Repositories)
 	// Output: map[contents:read metadata:read] [go-ghkit]
+}
+
+func ExampleApp_Transport() {
+	pemBytes, apiURL := fakeGitHub() // the App's private key, and the GitHub API
+	ctx := context.Background()
+
+	signer, err := ghkit.NewPEMSigner(pemBytes)
+	if err != nil {
+		log.Fatal(err)
+	}
+	app, err := ghkit.New(ghkit.AppID(12345), signer, ghkit.WithBaseURL(apiURL))
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Fail at startup, not at the first call, when the key cannot sign.
+	if err := app.Prime(ctx); err != nil {
+		log.Fatal(err)
+	}
+
+	// This client calls GitHub as the App. The JWT goes to apiURL's host
+	// only, and never leaves the App: hand the client only to code that needs
+	// the App's full authority.
+	client := &http.Client{Transport: app.Transport(nil), Timeout: 15 * time.Second}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL+"/app", nil)
+	if err != nil {
+		log.Fatal(err)
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	fmt.Println(resp.Status)
+	// Output: 200 OK
+}
+
+func ExampleWithTrace() {
+	pemBytes, apiURL := fakeGitHub() // the App's private key, and the GitHub API
+	ctx := context.Background()
+
+	signer, err := ghkit.NewPEMSigner(pemBytes)
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Open a span in each start hook and end it in the done hook; this one
+	// prints instead. No hook argument carries the JWT.
+	trace := &ghkit.Trace{
+		JWTDone: func(_ context.Context, result ghkit.CacheResult, err error) {
+			fmt.Println("App JWT:", result, err)
+		},
+		SignDone: func(_ context.Context, err error) {
+			fmt.Println("signed:", err)
+		},
+	}
+	app, err := ghkit.New(ghkit.AppID(12345), signer, ghkit.WithBaseURL(apiURL), ghkit.WithTrace(trace))
+	if err != nil {
+		log.Fatal(err)
+	}
+	_ = app.Prime(ctx)
+	_ = app.Prime(ctx)
+	// Output:
+	// signed: <nil>
+	// App JWT: miss <nil>
+	// App JWT: hit <nil>
 }

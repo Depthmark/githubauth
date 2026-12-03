@@ -41,6 +41,73 @@ fmt.Println(tok.Permissions, tok.Repositories)
 
 This is `Example` in [`example_test.go`](example_test.go), run by `go test`. Leave `WithBaseURL` out for github.com; on GitHub Enterprise Server, pass `https://HOST/api/v3`. To keep the key in Azure Key Vault, use [`go-ghkit/azure`](azure/README.md); for another vault, implement `Signer`.
 
+## Call GitHub as the App
+
+```go
+pemBytes, apiURL := fakeGitHub() // the App's private key, and the GitHub API
+ctx := context.Background()
+
+signer, err := ghkit.NewPEMSigner(pemBytes)
+if err != nil {
+	log.Fatal(err)
+}
+app, err := ghkit.New(ghkit.AppID(12345), signer, ghkit.WithBaseURL(apiURL))
+if err != nil {
+	log.Fatal(err)
+}
+// Fail at startup, not at the first call, when the key cannot sign.
+if err := app.Prime(ctx); err != nil {
+	log.Fatal(err)
+}
+
+// This client calls GitHub as the App. The JWT goes to apiURL's host
+// only, and never leaves the App: hand the client only to code that needs
+// the App's full authority.
+client := &http.Client{Transport: app.Transport(nil), Timeout: 15 * time.Second}
+req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL+"/app", nil)
+if err != nil {
+	log.Fatal(err)
+}
+resp, err := client.Do(req)
+if err != nil {
+	log.Fatal(err)
+}
+defer func() { _ = resp.Body.Close() }()
+fmt.Println(resp.Status)
+```
+
+This is `ExampleApp_Transport`. No function returns the App JWT: `Transport` attaches it to requests for the base URL's scheme and host, and refuses any other request, a redirect elsewhere included, before it is sent. Place it outside an instrumenting transport, such as OpenTelemetry's.
+
+## Trace the App JWT
+
+```go
+pemBytes, apiURL := fakeGitHub() // the App's private key, and the GitHub API
+ctx := context.Background()
+
+signer, err := ghkit.NewPEMSigner(pemBytes)
+if err != nil {
+	log.Fatal(err)
+}
+// Open a span in each start hook and end it in the done hook; this one
+// prints instead. No hook argument carries the JWT.
+trace := &ghkit.Trace{
+	JWTDone: func(_ context.Context, result ghkit.CacheResult, err error) {
+		fmt.Println("App JWT:", result, err)
+	},
+	SignDone: func(_ context.Context, err error) {
+		fmt.Println("signed:", err)
+	},
+}
+app, err := ghkit.New(ghkit.AppID(12345), signer, ghkit.WithBaseURL(apiURL), ghkit.WithTrace(trace))
+if err != nil {
+	log.Fatal(err)
+}
+_ = app.Prime(ctx)
+_ = app.Prime(ctx)
+```
+
+This is `ExampleWithTrace`. A request that started the signature reports `miss`, one that waited on it `shared`, and one served from the cache `hit`; the signature runs on the context `JWTStart` returned to the request that started it, so its span nests under that request's.
+
 ## What it guarantees
 
 | You get | Or an error, and no token |
@@ -48,7 +115,8 @@ This is `Example` in [`example_test.go`](example_test.go), run by `go test`. Lea
 | An App JWT with `iat` 60 seconds back and `exp` 9 minutes ahead, signed once for every caller until a minute before `exp` | `ErrSign` when the signer fails; nothing reaches GitHub |
 | A token for each installation, permissions and repositories, reused until 10 minutes before `ExpiresAt`, one request for concurrent callers | `*APIError` when GitHub answers 401, 403, 404 or 422 |
 | `Token.Permissions` and `Token.Repositories` as GitHub granted them | `ErrWiderGrant` for a grant beyond the request, apart from `metadata: read`; the token is revoked |
-| Errors, and printed or logged tokens, without a JWT, a token value or the key | `ErrInvalidKey`, `ErrInvalidConfig` or `ErrInvalidRequest` before anything is sent |
+| Errors, printed or logged tokens, and `Trace` arguments without a JWT, a token value or the key | `ErrInvalidKey`, `ErrInvalidConfig` or `ErrInvalidRequest` before anything is sent |
+| Calls as the App through `Transport`, with the JWT sent to the base URL's scheme and host only | `ErrInvalidRequest` for another host or scheme, a redirect there, or a request with its own `Authorization`; nothing is sent |
 
 ## Check
 

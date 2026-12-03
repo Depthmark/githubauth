@@ -27,6 +27,14 @@ type call[T any] struct {
 // waiting on it; timeout bounds it instead, and each caller still stops
 // waiting when its own context ends, with an error that names op.
 func (f *flight[T]) do(ctx context.Context, key, op string, timeout time.Duration, fn func(context.Context) (T, error)) (T, error) {
+	val, _, err := f.run(ctx, key, op, timeout, fn)
+	return val, err
+}
+
+// run is do, and also says whether this caller started fn or joined a call
+// another caller had started. fn runs on ctx's values, so whatever the
+// starting caller carries, such as its span, reaches fn.
+func (f *flight[T]) run(ctx context.Context, key, op string, timeout time.Duration, fn func(context.Context) (T, error)) (val T, started bool, err error) {
 	f.mu.Lock()
 	c, ok := f.calls[key]
 	if !ok {
@@ -35,6 +43,7 @@ func (f *flight[T]) do(ctx context.Context, key, op string, timeout time.Duratio
 		}
 		c = &call[T]{done: make(chan struct{})}
 		f.calls[key] = c
+		started = true
 		runCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 		// The goroutine ends when fn does, which timeout bounds.
 		go func() {
@@ -50,9 +59,9 @@ func (f *flight[T]) do(ctx context.Context, key, op string, timeout time.Duratio
 
 	select {
 	case <-c.done:
-		return c.val, c.err
+		return c.val, started, c.err
 	case <-ctx.Done():
 		var zero T
-		return zero, fmt.Errorf("%s: %w", op, ctx.Err())
+		return zero, started, fmt.Errorf("%s: %w", op, ctx.Err())
 	}
 }

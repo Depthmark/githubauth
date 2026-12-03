@@ -54,6 +54,39 @@ func TestFlight_DistinctKeysRunDistinctCalls(t *testing.T) {
 	}
 }
 
+func TestFlight_RunTellsWhoStartedTheCall(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var f flight[int]
+		release := make(chan struct{})
+		fn := func(context.Context) (int, error) {
+			<-release
+			return 7, nil
+		}
+
+		const callers = 5
+		started := make([]bool, callers)
+		var wg sync.WaitGroup
+		wg.Go(func() { _, started[0], _ = f.run(context.Background(), "k", "op", time.Minute, fn) })
+		synctest.Wait()
+		for i := 1; i < callers; i++ {
+			wg.Go(func() { _, started[i], _ = f.run(context.Background(), "k", "op", time.Minute, fn) })
+		}
+		synctest.Wait()
+		close(release)
+		wg.Wait()
+
+		want := []bool{true, false, false, false, false}
+		for i := range callers {
+			if started[i] != want[i] {
+				t.Fatalf("started = %v, want %v: only the first caller starts the call", started, want)
+			}
+		}
+		if _, again, _ := f.run(context.Background(), "k", "op", time.Minute, fn); !again {
+			t.Fatal("a call after the first ended was not reported as started")
+		}
+	})
+}
+
 func TestFlight_ACallerThatGivesUpDoesNotCancelTheCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		var f flight[int]
