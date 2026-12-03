@@ -50,6 +50,10 @@ This is `Example` in [`example_test.go`](example_test.go), run by `go test`. Lea
 | `Token.Permissions` and `Token.Repositories` as GitHub granted them | `ErrWiderGrant` for a grant beyond the request, apart from `metadata: read`; the token is revoked |
 | Errors, and printed or logged tokens, without a JWT, a token value or the key | `ErrInvalidKey`, `ErrInvalidConfig` or `ErrInvalidRequest` before anything is sent |
 
+## Verify a webhook delivery
+
+Use [`go-ghkit/webhook`](webhook/README.md) instead of go-github's `ValidatePayload`. It accepts `X-Hub-Signature-256` only, against the current and the next secret, over a body capped at a size you name, and it refuses to start without a secret.
+
 ## Check
 
 Run `make ci`. It runs golangci-lint, `go test -race ./...`, `govulncheck ./...`, the tidy check of `go.mod` and the build, and prints no error.
