@@ -4,6 +4,11 @@
 // repositories the caller asks for. A token GitHub grants with more than
 // that is revoked and never returned.
 //
+// A service that calls GitHub as the App itself does so through
+// Transport, which attaches the App JWT to requests for the App's API host
+// only; no function returns the JWT. Trace reports each JWT request and
+// signature, for the service's own spans.
+//
 // The package imports the standard library only.
 package ghkit
 
@@ -62,11 +67,12 @@ type App struct {
 	baseURL     string
 	httpClient  *http.Client
 	jwtLifetime time.Duration
+	trace       Trace
 	now         func() time.Time
 
 	jwtMu     sync.Mutex
 	jwt       cachedJWT // guarded by jwtMu
-	jwtFlight flight[string]
+	jwtFlight flight[flightJWT]
 
 	tokenMu     sync.Mutex
 	tokens      map[string]cachedToken // guarded by tokenMu
@@ -80,6 +86,7 @@ type settings struct {
 	baseURL     string
 	httpClient  *http.Client
 	jwtLifetime time.Duration
+	trace       *Trace
 }
 
 // WithBaseURL sets the REST API base URL, for GitHub Enterprise Server. It
@@ -136,7 +143,7 @@ func New(issuer Issuer, signer Signer, opts ...Option) (*App, error) {
 		}
 	}
 
-	return &App{
+	app := &App{
 		iss:         issuer.iss,
 		signer:      signer,
 		baseURL:     baseURL,
@@ -144,7 +151,12 @@ func New(issuer Issuer, signer Signer, opts ...Option) (*App, error) {
 		jwtLifetime: s.jwtLifetime,
 		now:         time.Now,
 		tokens:      make(map[string]cachedToken),
-	}, nil
+	}
+	if s.trace != nil {
+		// A copy: a caller that changes its Trace later cannot race the App.
+		app.trace = *s.trace
+	}
+	return app, nil
 }
 
 // checkBaseURL returns raw without its trailing slash, or ErrInvalidConfig.
