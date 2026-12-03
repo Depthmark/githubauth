@@ -1,10 +1,12 @@
-# githubauth/azure
+# go-ghkit/azure
 
-Sign a GitHub App's JWT with a key in Azure Key Vault or Managed HSM, as one named workload identity, for [githubauth](../README.md). The private key never leaves the vault, and this is the only githubauth module that imports the Azure SDK.
+Sign a GitHub App's JWT with a key in Azure Key Vault or Managed HSM, as one named workload identity, for [go-ghkit](../README.md). The private key never leaves the vault, and this is the only go-ghkit module that imports the Azure SDK.
 
 ```sh
-go get github.com/depthmark/githubauth/azure
+go get github.com/depthmark/go-ghkit/azure
 ```
+
+Formerly `github.com/depthmark/githubauth/azure`, whose `v0.1.0` stays at that path.
 
 ## Sign as a workload identity
 
@@ -18,8 +20,8 @@ key, err := azure.NewKey(azure.Config{
 if err != nil {
 	log.Fatal(err)
 }
-// The key is a githubauth.Signer: the App signs its JWT in the vault.
-app, err := githubauth.New(githubauth.ClientID("Iv23liAbCdEf0123"), key)
+// The key is a ghkit.Signer: the App signs its JWT in the vault.
+app, err := ghkit.New(ghkit.ClientID("Iv23liAbCdEf0123"), key)
 if err != nil {
 	log.Fatal(err)
 }
