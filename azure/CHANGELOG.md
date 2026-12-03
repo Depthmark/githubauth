@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0](https://github.com/Depthmark/go-ghkit/compare/azure/v0.1.0...azure/v0.2.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* move the azure module to github.com/depthmark/go-ghkit/azure ([#16](https://github.com/Depthmark/go-ghkit/issues/16))
+
+### Code Refactoring
+
+* move the azure module to github.com/depthmark/go-ghkit/azure ([#16](https://github.com/Depthmark/go-ghkit/issues/16)) ([4df674a](https://github.com/Depthmark/go-ghkit/commit/4df674ad418a1e18d0c10867ee06708af3a7d8c6))
+
 ## 0.1.0 (2026-12-02)
 
 
