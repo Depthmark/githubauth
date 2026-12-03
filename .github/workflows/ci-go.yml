@@ -10,9 +10,8 @@ on:
       - 'go.sum'
       - 'azure/go.mod'
       - 'azure/go.sum'
-      - 'azure/README.md'
       - 'testdata/**'
-      - 'README.md'
+      - '**/README.md'
       - 'Makefile'
       - '.github/workflows/ci-go.yml'
   push:
@@ -23,9 +22,8 @@ on:
       - 'go.sum'
       - 'azure/go.mod'
       - 'azure/go.sum'
-      - 'azure/README.md'
       - 'testdata/**'
-      - 'README.md'
+      - '**/README.md'
       - 'Makefile'
       - '.github/workflows/ci-go.yml'
 
