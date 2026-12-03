@@ -118,6 +118,10 @@ This is `ExampleWithTrace`. A request that started the signature reports `miss`,
 | Errors, printed or logged tokens, and `Trace` arguments without a JWT, a token value or the key | `ErrInvalidKey`, `ErrInvalidConfig` or `ErrInvalidRequest` before anything is sent |
 | Calls as the App through `Transport`, with the JWT sent to the base URL's scheme and host only | `ErrInvalidRequest` for another host or scheme, a redirect there, or a request with its own `Authorization`; nothing is sent |
 
+## Verify a webhook delivery
+
+Use [`go-ghkit/webhook`](webhook/README.md) instead of go-github's `ValidatePayload`. It accepts `X-Hub-Signature-256` only, against the current and the next secret, over a body capped at a size you name, and it refuses to start without a secret.
+
 ## Check
 
 Run `make ci`. It runs golangci-lint, `go test -race ./...`, `govulncheck ./...`, the tidy check of `go.mod` and the build, and prints no error.
